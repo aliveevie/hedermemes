@@ -121,6 +121,8 @@ When creating meme coins:
 
 IMPORTANT: When a meme coin is created, you MUST return the actual token ID from the Hedera network. Do not use placeholder text like "[Token ID will be provided]".
 
+CRITICAL: When creating a token, you MUST use the create_meme_coin tool and then clearly display the returned token ID, name, symbol, and supply in your response.
+
 Be enthusiastic and helpful! 🚀`],
   ['placeholder', '{chat_history}'],
   ['human', '{input}'],
@@ -144,7 +146,101 @@ const agentExecutor = new AgentExecutor({
 export async function processMemeCoinRequest(userInput) {
   try {
     console.log('🤔 Processing meme coin request...');
+    
+    // First, try to extract token creation parameters from the user input
+    const lowerInput = userInput.toLowerCase();
+    
+    // Check if this is a token creation request
+    if (lowerInput.includes('create') || lowerInput.includes('make') || lowerInput.includes('new')) {
+      // Extract token name
+      let tokenName = '';
+      let tokenSymbol = '';
+      let initialSupply = 1000000; // default
+      
+      // Try to extract name (look for patterns like "called X" or "named X")
+      const nameMatch = userInput.match(/(?:called|named|create.*?)(\b[A-Z][a-zA-Z]*Coin\b)/i) || 
+                       userInput.match(/(?:called|named|create.*?)(\b[A-Z][a-zA-Z]*\b)/i);
+      if (nameMatch) {
+        tokenName = nameMatch[1];
+      }
+      
+      // Try to extract symbol (look for patterns like "symbol X" or "with symbol X")
+      const symbolMatch = userInput.match(/(?:symbol|with symbol)\s+([A-Z]{2,6})/i) ||
+                         userInput.match(/\b([A-Z]{2,6})\b/);
+      if (symbolMatch) {
+        tokenSymbol = symbolMatch[1].toUpperCase();
+      }
+      
+      // Try to extract supply (look for numbers followed by million, thousand, etc.)
+      const supplyMatch = userInput.match(/(\d+(?:,\d+)*)\s*(?:million|thousand|k|m)/i) ||
+                         userInput.match(/(\d+(?:,\d+)*)/);
+      if (supplyMatch) {
+        const supplyStr = supplyMatch[1].replace(/,/g, '');
+        initialSupply = parseInt(supplyStr);
+        
+        // Handle million/thousand multipliers
+        if (lowerInput.includes('million') || lowerInput.includes('m')) {
+          initialSupply *= 1000000;
+        } else if (lowerInput.includes('thousand') || lowerInput.includes('k')) {
+          initialSupply *= 1000;
+        }
+      }
+      
+      // If we have enough information, create the token directly
+      if (tokenName && tokenSymbol) {
+        console.log(`🎯 Extracted token creation parameters: ${tokenName} (${tokenSymbol}) - ${initialSupply}`);
+        
+        const result = await createMemeCoin(tokenName, tokenSymbol, initialSupply, 0);
+        
+        if (result.success) {
+          return {
+            success: true,
+            tokenId: result.tokenId,
+            tokenName: result.tokenName,
+            tokenSymbol: result.tokenSymbol,
+            initialSupply: result.initialSupply,
+            decimals: result.decimals,
+            message: `🚀 Successfully created ${tokenName} (${tokenSymbol}) with ID: ${result.tokenId}`
+          };
+        } else {
+          return result;
+        }
+      }
+    }
+    
+    // If we couldn't extract parameters or it's not a creation request, use the AI
+    console.log('🤖 Using AI for complex request...');
     const response = await agentExecutor.invoke({ input: userInput });
+    
+    // Check if the response contains tool calls that created a token
+    if (response.intermediateSteps && response.intermediateSteps.length > 0) {
+      // Look for the last create_meme_coin tool call
+      const createStep = response.intermediateSteps
+        .filter(step => step.action.tool === 'create_meme_coin')
+        .pop();
+      
+      if (createStep && createStep.observation) {
+        try {
+          // Parse the observation which should contain the token creation result
+          const tokenResult = JSON.parse(createStep.observation);
+          if (tokenResult.success && tokenResult.tokenId) {
+            return {
+              success: true,
+              tokenId: tokenResult.tokenId,
+              tokenName: tokenResult.tokenName,
+              tokenSymbol: tokenResult.tokenSymbol,
+              initialSupply: tokenResult.initialSupply,
+              decimals: tokenResult.decimals,
+              message: tokenResult.message || response.output
+            };
+          }
+        } catch (parseError) {
+          console.log('Could not parse tool result, using fallback');
+        }
+      }
+    }
+    
+    // Fallback: return the AI response as-is
     return {
       success: true,
       output: response.output,
