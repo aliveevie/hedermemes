@@ -1,6 +1,6 @@
 import http from 'http';
 
-const BASE_URL = 'http://localhost:3001';
+const BASE_URL = 'https://hederamemes-server.vercel.app';
 
 // Test API endpoints
 async function testAPI() {
